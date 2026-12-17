@@ -1,0 +1,67 @@
+ds4: Linux cuda backend set oom_score_adj=1000
+ds4: CUDA backend initialized on NVIDIA GB10 (sm_121) dev=0
+ds4: direct I/O enabled for PACK/dense.gguf align=4096
+ds4: direct I/O enabled for PACK/dense.gguf align=4096
+ds4: --repack-q2k-aligned found no candidate tensors in base
+ds4: q2k aligned repack base: 0 tensors 0.00 GiB in 0.0s (threads=1)
+ds4: direct I/O enabled for PACK/dense.gguf align=4096
+ds4: --repack-iq2-aligned found no candidate tensors in base
+ds4: iq2 aligned repack base: 0 tensors 0.00 GiB in 0.0s (threads=1)
+ds4: direct I/O enabled for PACK/dense.gguf align=4096
+ds4: q8 aligned repack base: 241 tensors 4.94 GiB in 2.2s (threads=6)
+ds4: built 241 aligned CUDA artifacts (4.94 GiB) in 2.2s
+ds4: CUDA (no-copy) host registration skipped: operation not supported
+ds4: CUDA preparing model tensor mappings
+ds4: CUDA loading model tensors into device cache
+ds4: CUDA startup model preparation covered 9.37 GiB of tensor spans in 2.296s
+ds4: cuda backend initialized for graph diagnostics
+ds4: memory: KV 0.06 GiB (raw 0.01 + compressed 0.05) + buffers 3.23 GiB + resident model 9.37 GiB = 12.66 GiB planned
+ds4: memory detail: ctx=8192 prefill_cap=4096 raw_kv_rows=128 compressed_kv_rows=8193 backend=cuda
+1217 17:50:39 ds4-server: context buffers 3369.77 MiB (ctx=8192, backend=cuda, prefill_chunk=4096, raw_kv_rows=128, compressed_kv_rows=8193)
+ds4: V4.1 static context buffers 3369.77 MiB (ctx=8192), Engram disk-only
+1217 17:50:39 ds4-server: listening on http://127.0.0.1:21216
+1217 17:50:43 ds4-server: chat ctx=0..15:15 prompt start
+bai: gate=19 down=10 slots=384 pool_total=3255828480
+bai: gate=19 down=17 slots=384 pool_total=6334709760
+bai: gate=19 down=16 slots=384 pool_total=9272033280
+bai: gate=16 down=22 slots=640 pool_total=15583150080
+bai: gate=16 down=18 slots=384 pool_total=19652935680
+bai: gate=22 down=18 slots=640 pool_total=27379630080
+bai: gate=22 down=22 slots=384 pool_total=31732531200
+1217 17:50:59 ds4-server: chat ctx=0..15:15 prefill chunk 15/15 (100.0%) chunk=0.00 t/s avg=0.94 t/s 15.987s
+1217 17:50:59 ds4-server: chat ctx=0..15:15 prompt done 15.990s
+1217 17:50:59 ds4-server: chat ctx=15..16:1 gen=1 decoding chunk=3.71 t/s avg=3.71 t/s 0.269s
+1217 17:50:59 ds4-server: chat ctx=0..15:15 gen=1 finish=stop 16.260s
+1217 17:51:00 ds4-server: live kv cache miss live=16 prompt=3000 common=2 vision=match reason=token-mismatch
+1217 17:51:00 ds4-server: chat ctx=0..3000:3000 prompt start
+1217 17:51:25 ds4-server: chat ctx=0..3000:3000 prefill chunk 2048/3000 (68.3%) chunk=0.00 t/s avg=82.25 t/s 24.900s
+1217 17:51:38 ds4-server: chat ctx=0..3000:3000 prefill chunk 3000/3000 (100.0%) chunk=76.26 t/s avg=80.25 t/s 37.384s
+1217 17:51:38 ds4-server: chat ctx=0..3000:3000 prompt done 37.388s
+1217 17:51:49 ds4-server: chat ctx=3000..3050:50 gen=50 decoding chunk=4.44 t/s avg=4.44 t/s 11.251s
+1217 17:51:58 ds4-server: chat ctx=3050..3100:50 gen=100 decoding chunk=5.51 t/s avg=4.92 t/s 20.333s
+1217 17:52:06 ds4-server: chat ctx=3100..3150:50 gen=150 decoding chunk=6.40 t/s avg=5.33 t/s 28.147s
+1217 17:52:12 ds4-server: chat ctx=3150..3200:50 gen=200 decoding chunk=8.09 t/s avg=5.83 t/s 34.330s
+1217 17:52:17 ds4-server: chat ctx=3200..3250:50 gen=250 decoding chunk=9.37 t/s avg=6.30 t/s 39.667s
+1217 17:52:18 ds4-server: chat ctx=3250..3256:6 gen=256 decoding chunk=10.54 t/s avg=6.36 t/s 40.236s
+1217 17:52:18 ds4-server: chat ctx=0..3000:3000 gen=256 finish=length 77.624s
+1217 17:52:19 ds4-server: live kv cache miss live=3256 prompt=3000 common=2 vision=match reason=token-mismatch
+1217 17:52:19 ds4-server: chat ctx=0..3000:3000 prompt start
+1217 17:52:43 ds4-server: chat ctx=0..3000:3000 prefill chunk 2048/3000 (68.3%) chunk=0.00 t/s avg=85.34 t/s 23.998s
+1217 17:52:56 ds4-server: chat ctx=0..3000:3000 prefill chunk 3000/3000 (100.0%) chunk=74.99 t/s avg=81.76 t/s 36.693s
+1217 17:52:56 ds4-server: chat ctx=0..3000:3000 prompt done 36.697s
+1217 17:53:02 ds4-server: chat ctx=3000..3050:50 gen=50 decoding chunk=7.84 t/s avg=7.84 t/s 6.381s
+1217 17:53:10 ds4-server: chat ctx=3050..3100:50 gen=100 decoding chunk=6.45 t/s avg=7.08 t/s 14.131s
+1217 17:53:18 ds4-server: chat ctx=3100..3150:50 gen=150 decoding chunk=6.06 t/s avg=6.70 t/s 22.378s
+1217 17:53:26 ds4-server: chat ctx=3150..3200:50 gen=200 decoding chunk=6.55 t/s avg=6.66 t/s 30.008s
+1217 17:53:33 ds4-server: chat ctx=3200..3250:50 gen=250 decoding chunk=7.28 t/s avg=6.78 t/s 36.872s
+1217 17:53:34 ds4-server: chat ctx=3250..3256:6 gen=256 decoding chunk=6.66 t/s avg=6.78 t/s 37.773s
+1217 17:53:34 ds4-server: chat ctx=0..3000:3000 gen=256 finish=length 74.470s
+1217 17:53:34 ds4-server: live kv cache miss live=3256 prompt=17 common=2 vision=match reason=token-mismatch
+1217 17:53:34 ds4-server: chat ctx=0..17:17 prompt start
+1217 17:53:36 ds4-server: chat ctx=0..17:17 prefill chunk 17/17 (100.0%) chunk=0.00 t/s avg=8.13 t/s 2.091s
+1217 17:53:36 ds4-server: chat ctx=0..17:17 prompt done 2.095s
+1217 17:53:44 ds4-server: chat ctx=17..67:50 gen=50 decoding chunk=5.82 t/s avg=5.82 t/s 8.584s
+1217 17:53:46 ds4-server: chat ctx=67..81:14 gen=64 decoding chunk=7.71 t/s avg=6.15 t/s 10.400s
+1217 17:53:46 ds4-server: chat ctx=0..17:17 gen=64 finish=length 12.495s
+1217 17:53:46 ds4-server: shutdown requested, draining requests
+bai: expert pool 31732531200 bytes, reads 24136, hits 1319336

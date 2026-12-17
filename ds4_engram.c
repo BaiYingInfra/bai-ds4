@@ -129,10 +129,10 @@ void ds4_engram_table_close(ds4_engram_table *t) {
     *t = (ds4_engram_table){.fd = -1};
 }
 
-static bool read_row(int fd, uint64_t offset, uint8_t row[DS4_ENGRAM_ROW_BYTES]) {
+static bool read_row(int fd, uint64_t offset, uint8_t *row, size_t bytes) {
     size_t done = 0;
-    while (done < DS4_ENGRAM_ROW_BYTES) {
-        ssize_t n = pread(fd, row + done, DS4_ENGRAM_ROW_BYTES - done,
+    while (done < bytes) {
+        ssize_t n = pread(fd, row + done, bytes - done,
                           (off_t)(offset + done));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
@@ -188,7 +188,15 @@ bool ds4_engram_read(const ds4_engram_table *t, const uint32_t *rows,
     pthread_once(&engram_bf16_once, init_engram_bf16);
     uint8_t raw[DS4_ENGRAM_ROW_BYTES];
     for (size_t i = 0; i < count; i++) {
-        if (!read_row(t->fd, t->offset + (uint64_t)rows[i] * sizeof(raw), raw)) return false;
+#ifdef BAI_UD
+        if (t->q5) {
+            extern void dequantize_row_q5_K(const void *, float *, int64_t);
+            if (!read_row(t->fd, t->offset + (uint64_t)rows[i] * 176, raw, 176)) return false;
+            dequantize_row_q5_K(raw, out + i * DS4_ENGRAM_DIM, DS4_ENGRAM_DIM);
+            continue;
+        }
+#endif
+        if (!read_row(t->fd, t->offset + (uint64_t)rows[i] * sizeof(raw), raw, sizeof(raw))) return false;
         for (int j = 0; j < DS4_ENGRAM_DIM; j++) {
             const uint16_t value = engram_bf16[raw[DS4_ENGRAM_DIM + j / 32]][raw[j]];
             if (value == UINT16_MAX) {

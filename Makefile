@@ -1555,6 +1555,7 @@ ds4_cpu_test_hooks.o ds4_cuda_test_hooks.o tests/test_session_state.o \
 tests/test_session_state_gpu.o: ds4_tool_text.h
 
 clean:
+	rm -f bai-ds4-server bai/check bai/layout bai/*.o
 	rm -f tests/test_mmvq_cuda tests/test_mmvq_rocm
 	rm -f tests/test_qwen4_ngrams
 	rm -f tests/test_qwen4_memory tests/test_qwen4_mtp_policy tests/test_qwen4_ssd_experts
@@ -1682,3 +1683,23 @@ qwen4-rocm-qa-build:
 		DS4_LINK="$(HIPCC) $(ROCM_CFLAGS)" \
 		DS4_LINK_LIBS="$(ROCM_LDLIBS)" \
 		NVCC="$(HIPCC)" NVCCFLAGS="$(ROCM_CFLAGS)" CUDA_LDLIBS="$(ROCM_LDLIBS)"
+
+# Isolated Linux CUDA research binary. Keep upstream targets and object files independent.
+bai/experts.o: bai/experts.cu bai/experts.h
+	$(NVCC) $(NVCCFLAGS) -Xcompiler -fopenmp -std=c++17 -Icuda/mmq -c -o $@ $<
+
+bai/core.o: ds4.c bai/experts.h bai/external.h
+	$(CC) $(CFLAGS) -O2 -g0 -DBAI_UD -c -o $@ $<
+
+bai/engram.o: ds4_engram.c ds4_engram.h
+	$(CC) $(CFLAGS) -O2 -g0 -DBAI_UD -c -o $@ $<
+
+bai-ds4-server: ds4_server.o ds4_help.o ds4_kvstore.o rax.o ds4_gpu_args.o $(filter-out ds4.o ds4_engram.o,$(CORE_OBJS)) bai/core.o bai/engram.o bai/experts.o
+	$(DS4_LINK) -o $@ $^ $(DS4_LINK_LIBS) -lgomp -L$(GGML_LIB) -lggml-base
+
+BAI_TEST_OBJS = cuda/mmq/ds4_ggml_stubs.o cuda/mmq/mmvq.o cuda/mmq/quantize.o
+bai/check: bai/check.cu bai/experts.cu bai/experts.h $(BAI_TEST_OBJS)
+	$(NVCC) $(NVCCFLAGS) -Xcompiler -fopenmp -std=c++17 -Icuda/mmq -o $@ $< $(BAI_TEST_OBJS) $(CUDA_LDLIBS) -lgomp -L$(GGML_LIB) -lggml-base
+
+bai/layout: bai/layout.c ds4.c bai/external.h bai/experts.h
+	$(CC) $(CFLAGS) -O0 -g0 -DBAI_UD -ffunction-sections -fdata-sections -Wl,--gc-sections -o $@ $< -lm

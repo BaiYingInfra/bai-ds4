@@ -42,6 +42,9 @@ typedef struct {
     int fd;
     uint64_t offset;
     uint32_t rows;
+#ifdef BAI_UD
+    bool q5;
+#endif
 } ds4_engram_table;
 
 /* A separate uncached file descriptor, never an mmap or Metal model view.

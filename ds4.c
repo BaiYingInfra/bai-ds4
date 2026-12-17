@@ -2477,7 +2477,7 @@ static const gguf_type_info gguf_types[] = {
     [16] = {"iq2_xxs",256,  66},
     [17] = {"iq2_xs", 256,  74},
     [18] = {"iq3_xxs",256,  98},
-    [19] = {"iq1_s",  256, 110},
+    [19] = {"iq1_s",  256,  50},
     [20] = {"iq4_nl", 256,  50},
     [21] = {"iq3_s",  256, 110},
     [22] = {"iq2_s",  256,  82},
@@ -2527,7 +2527,14 @@ typedef struct {
     uint64_t bytes;
 } ds4_tensor;
 
+#ifdef BAI_UD
+struct bai_external;
+static void bai_close(struct bai_external *ext);
+#endif
 typedef struct ds4_model {
+#ifdef BAI_UD
+    struct bai_external *external;
+#endif
     int fd;
     const uint8_t *map;
     uint64_t size;       /* Addressable weights, excluding disk-only n-grams. */
@@ -2772,6 +2779,9 @@ static bool model_get_array(const ds4_model *m, const char *key, ds4_array_ref *
 static void model_close(ds4_model *m) {
     if (!m) return;
     if (m->ngram_tensor && m->ngram_fd >= 0) close(m->ngram_fd);
+#ifdef BAI_UD
+    bai_close(m->external);
+#endif
     free(m->ngram_memory);
     free(m->kv);
     free(m->tensors);
@@ -3143,6 +3153,11 @@ static void model_open_qwen_split(ds4_model *m, const char *path, int flags) {
     m->file_size = base[2] + sizes[2];
 }
 
+#ifdef BAI_UD
+static ds4_tensor *model_find_tensor(const ds4_model *m, const char *name);
+#include "bai/external.h"
+#endif
+
 /* Open and map the GGUF once.  Metal needs a shared mapping for no-copy
  * MTLBuffers; CPU uses a private read-only mapping to avoid Darwin VM stress.
  * Tokenizer-only callers pass prefetch_cpu=false so inspecting tokens never
@@ -3183,6 +3198,12 @@ static void model_open(ds4_model *m, const char *path, bool metal_mapping,
 
     model_parse_directory(m);
     if (model_find_kv(m, "split.count")) model_open_qwen_split(m, path, mmap_flags);
+#ifdef BAI_UD
+    if (model_find_kv(m, "bai.external")) {
+        bai_open(m, path);
+        return;
+    }
+#endif
     model_unmap_engram(m);
     if (!m->ngram_tensor) model_unmap_qwen_ngrams(m, path);
 
@@ -5288,6 +5309,9 @@ static bool tensor_is_routed_expert_type(uint32_t type) {
 }
 
 static DS4_MAYBE_UNUSED uint64_t routed_expert_block_bytes(uint32_t type) {
+#ifdef BAI_UD
+    if (bai_iq_type(type)) return tensor_type(type)->block_bytes;
+#endif
     switch (type) {
     case DS4_TENSOR_BF16:    return sizeof(uint16_t);
     case DS4_TENSOR_Q8_0:    return 34;
@@ -5598,7 +5622,11 @@ static void tensor_expect_routed_expert(
         uint64_t          d1,
         uint64_t          d2) {
     if (!t) ds4_die("internal error: missing routed expert tensor while validating layout");
-    if (!tensor_is_routed_expert_type(t->type)) {
+    if (!tensor_is_routed_expert_type(t->type)
+#ifdef BAI_UD
+        && !bai_iq_type(t->type)
+#endif
+        ) {
         fprintf(stderr,
                 "ds4: tensor %.*s has type %u (%s), expected a routed expert quant type\n",
                 (int)t->name.len,
@@ -7212,7 +7240,11 @@ static void config_validate_deepseek41_model(const ds4_model *m) {
         {"deepseek41.scoring_func", "sqrtsoftplus"},
         {"deepseek41.hidden_act", "silu"},
         {"deepseek41.topk_method", "noaux_tc"},
+        #ifdef BAI_UD
+        {"deepseek41.engram.encoding", m->external ? "external_q5_k" : "e4m3_e8m0_32_row264"},
+#else
         {"deepseek41.engram.encoding", "e4m3_e8m0_32_row264"},
+#endif
     };
     for (size_t i = 0; i < sizeof(strings) / sizeof(strings[0]); i++) {
         ds4_str got = {0};
@@ -7233,6 +7265,9 @@ static void config_validate_deepseek41_model(const ds4_model *m) {
     config_expect_u32_array(m, "deepseek41.compress_ratios", g_ds4_compress_ratios,
                             DS4_N_LAYER);
     for (uint32_t i = 0; i < 2; i++) {
+#ifdef BAI_UD
+        if (m->external) break; // The combined table was validated in bai_open.
+#endif
         ds4_tensor *t = required_tensorf(m, "blk.%u.engram_embd.weight", engram[i]);
         tensor_expect_layout(t, DS4_TENSOR_I8, 2, 264, rows[i], 0);
         if (t->abs_offset < m->size) ds4_die("Engram table is still mapped");
@@ -8212,9 +8247,18 @@ static void weights_bind_layer(ds4_layer_weights *l, const ds4_model *m, uint32_
     l->ffn_norm        = required_tensorf(m, "blk.%u.ffn_norm.weight", il);
     l->ffn_gate_inp    = required_tensorf(m, "blk.%u.ffn_gate_inp.weight", il);
     l->ffn_exp_probs_b = tensor_by_namef(m, "blk.%u.exp_probs_b.bias", il);
-    l->ffn_gate_exps   = required_tensorf(m, "blk.%u.ffn_gate_exps.weight", il);
-    l->ffn_up_exps     = required_tensorf(m, "blk.%u.ffn_up_exps.weight", il);
-    l->ffn_down_exps   = required_tensorf(m, "blk.%u.ffn_down_exps.weight", il);
+#ifdef BAI_UD
+    if (m->external) {
+        l->ffn_gate_exps = m->external->expert[il][0];
+        l->ffn_up_exps = m->external->expert[il][1];
+        l->ffn_down_exps = m->external->expert[il][2];
+    } else
+#endif
+    {
+        l->ffn_gate_exps = required_tensorf(m, "blk.%u.ffn_gate_exps.weight", il);
+        l->ffn_up_exps = required_tensorf(m, "blk.%u.ffn_up_exps.weight", il);
+        l->ffn_down_exps = required_tensorf(m, "blk.%u.ffn_down_exps.weight", il);
+    }
     l->ffn_gate_shexp  = required_tensorf(m, "blk.%u.ffn_gate_shexp.weight", il);
     l->ffn_up_shexp    = required_tensorf(m, "blk.%u.ffn_up_shexp.weight", il);
     l->ffn_down_shexp  = required_tensorf(m, "blk.%u.ffn_down_shexp.weight", il);
@@ -41622,12 +41666,22 @@ static DS4_MAYBE_UNUSED bool ds41_graph_alloc(ds41_gpu_graph *g, const ds4_model
         !ds4_engram_layout_valid(&g->engram)) goto fail;
     for (uint32_t i = 0; i < 2; i++) {
         const uint32_t il = i ? 14u : 1u;
-        const ds4_tensor *table = required_tensorf(m, "blk.%u.engram_embd.weight", il);
-        if (!ds4_engram_table_open(&g->table[i], path, table->abs_offset, g->engram.rows[i])) goto fail;
-        struct stat weights_stat, rows_stat;
-        if (fstat(m->fd, &weights_stat) || fstat(g->table[i].fd, &rows_stat) ||
-            weights_stat.st_dev != rows_stat.st_dev || weights_stat.st_ino != rows_stat.st_ino)
-            goto fail;
+#ifdef BAI_UD
+        if (m->external) {
+            int fd = dup(m->external->part[4].fd);
+            if (fd < 0) goto fail;
+            g->table[i] = (ds4_engram_table){.fd=fd, .rows=g->engram.rows[i], .q5=true,
+                .offset=m->external->table_offset + (i ? 176ull * g->engram.rows[0] : 0)};
+        } else
+#endif
+        {
+            const ds4_tensor *table = required_tensorf(m, "blk.%u.engram_embd.weight", il);
+            if (!ds4_engram_table_open(&g->table[i], path, table->abs_offset, g->engram.rows[i])) goto fail;
+            struct stat weights_stat, rows_stat;
+            if (fstat(m->fd, &weights_stat) || fstat(g->table[i].fd, &rows_stat) ||
+                weights_stat.st_dev != rows_stat.st_dev || weights_stat.st_ino != rows_stat.st_ino)
+                goto fail;
+        }
         const uint64_t bytes = (uint64_t)DS4_N_EMBD * DS4_N_HC * 4;
         g->engram_q_norm[i] = ds4_gpu_tensor_alloc(bytes);
         g->engram_k_norm[i] = ds4_gpu_tensor_alloc(bytes);
@@ -41635,6 +41689,9 @@ static DS4_MAYBE_UNUSED bool ds41_graph_alloc(ds41_gpu_graph *g, const ds4_model
             !ds4_gpu_tensor_write(g->engram_q_norm[i], 0, tensor_data(m, w->layer[il].engram_q_norm), bytes) ||
             !ds4_gpu_tensor_write(g->engram_k_norm[i], 0, tensor_data(m, w->layer[il].engram_k_norm), bytes)) goto fail;
     }
+#ifdef BAI_UD
+    if (!m->external)
+#endif
     if (!streaming) ds41_engram_warm(m, path, g->allocation_bytes);
     for (uint32_t i = 0; i < 40; i++) {
         g->window[i] = ds4_gpu_tensor_alloc(128u * 512u * sizeof(float));
@@ -42802,6 +42859,13 @@ static bool ds41_moe_selected(ds41_gpu_graph *g, const ds4_model *m,
         ds4_gpu_tp_full_expert_bind(1);
     }
 #endif
+#ifdef BAI_UD
+    if (m->external)
+        routed_ok = bai_route(&m->external->cache, &m->external->layers[il], il, 1,
+            selected->ptr, weights->ptr, g->norm->ptr, g->gate->ptr, g->up->ptr,
+            g->mid->ptr, g->experts->ptr, routed->ptr);
+    else
+#endif
     routed_ok = ds4_gpu_routed_moe_one_tensor(routed, g->gate, g->up, g->mid, g->experts,
             m->map, m->size, l->ffn_gate_exps->abs_offset, l->ffn_up_exps->abs_offset,
             l->ffn_down_exps->abs_offset, l->ffn_gate_exps->type, l->ffn_down_exps->type,
@@ -43749,6 +43813,11 @@ static bool ds41_moe_batch(ds41_gpu_graph *g, const ds4_model *m,
             DS4_N_EMBD, DS4_N_FF_EXP, DS4_N_EMBD, b->selected, b->route_weights,
             DS4_N_EXPERT, DS4_N_EXPERT_USED, g->tp_rank * (DS4_N_EXPERT / 2u),
             DS4_N_EXPERT / 2u, DS4_SWIGLU_CLAMP_EXP, b->norm, il, count, &mid_f16) :
+#endif
+#ifdef BAI_UD
+        m->external ? bai_route(&m->external->cache, &m->external->layers[il], il, count,
+            b->selected->ptr, b->route_weights->ptr, b->norm->ptr, b->gate->ptr, b->up->ptr,
+            b->mid->ptr, b->experts->ptr, b->routed->ptr) :
 #endif
         ds4_gpu_routed_moe_batch_tensor(b->routed, b->gate, b->up, b->mid, b->experts,
             m->map, m->size, l->ffn_gate_exps->abs_offset, l->ffn_up_exps->abs_offset,
@@ -74650,6 +74719,13 @@ static int ds4_engine_open_internal(ds4_engine **out,
     const bool graph_backend = ds4_backend_uses_graph(opt->backend);
     if (graph_backend) ds4_linux_graph_backend_set_oom_score(opt->backend);
     model_open(&e->model, opt->model_path, graph_backend, !opt->inspect_only);
+#ifdef BAI_UD
+    if (!e->model.external || e->backend != DS4_BACKEND_CUDA || e->ssd_streaming ||
+        opt->tp.role != DS4_TP_NONE || opt->dspark || opt->mtp_path || opt->vision_path ||
+        opt->distributed.role != DS4_DISTRIBUTED_NONE || opt->context_size > 8192 ||
+        opt->placement_session_count_hint > 1)
+        ds4_die("bai-ds4 requires dense companion, single CUDA, text only, ctx <= 8192, automatic expert streaming");
+#endif
     if (e->model.fd < 0 && opt->ssd_streaming && !opt->inspect_only) {
         fprintf(stderr, "ds4: routed-expert SSD streaming requires a single GGUF. "
                         "The split BF16 model reads n-grams from disk by default.\n");
